@@ -1,0 +1,42 @@
+name: Build Windows EXE
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install PyInstaller
+        run: pip install pyinstaller
+
+      - name: Run unit tests
+        run: python -m unittest test_providers -v
+
+      - name: Build exe
+        run: pyinstaller --onefile --windowed --name TokenBalanceChecker app.py
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TokenBalanceChecker-exe
+          path: dist/TokenBalanceChecker.exe
+
+      - name: Publish to Release v1.2
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v1.2 dist/TokenBalanceChecker.exe \
+            --title "v1.2" \
+            --notes "Windows single-file exe (PyInstaller). No Python installation needed - just download and run. Includes OpenCode Go support." \
+          || gh release upload v1.2 dist/TokenBalanceChecker.exe --clobber
