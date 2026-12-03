@@ -396,6 +396,57 @@ def query_anthropic_admin(api_key, base_url="", extra=None):
     )
 
 
+# ------------------------------------------------------------- OpenCode Go
+
+def _fmt_reset(value):
+    """resetsAt 可能是 ISO 字符串或时间戳，统一成 'MM-DD HH:MM'。"""
+    if value is None:
+        return ""
+    try:
+        ts = float(value)
+        if ts > 1e12:
+            ts /= 1000.0
+        return datetime.datetime.fromtimestamp(ts).strftime("%m-%d %H:%M")
+    except (TypeError, ValueError):
+        return str(value).replace("T", " ")[:16]
+
+
+def query_opencode_go(api_key, base_url="", extra=None):
+    """OpenCode Go 是订阅制，没有金额余额；官方 usage 接口返回
+    5 小时 / 每周 / 每月三个窗口的已用百分比。"""
+    data = _fetch_json("https://opencode.ai/zen/go/v1/usage", api_key)
+    usage = (data or {}).get("usage") or {}
+
+    def pct(window):
+        v = (usage.get(window) or {}).get("percent")
+        try:
+            return float(v) if v is not None else None
+        except (TypeError, ValueError):
+            return None
+
+    rolling, weekly, monthly = pct("rolling"), pct("weekly"), pct("monthly")
+    if rolling is None and weekly is None and monthly is None:
+        raise QueryError("接口未返回用量数据（该 Key 可能没有 Go 订阅）")
+    bits = []
+    for name, window, value in (("5小时", "rolling", rolling), ("每周", "weekly", weekly), ("每月", "monthly", monthly)):
+        if value is None:
+            continue
+        bit = "%s已用 %.0f%%" % (name, value)
+        reset = _fmt_reset((usage.get(window) or {}).get("resetsAt"))
+        if reset:
+            bit += "（%s 重置）" % reset
+        bits.append(bit)
+    balance = "%.0f%%" % (100.0 - monthly) if monthly is not None else ""
+    used = "%.0f%%" % monthly if monthly is not None else ""
+    return BalanceResult(
+        ok=True,
+        balance=balance,
+        used=used,
+        total="100%" if monthly is not None else "",
+        detail="；".join(bits) + "（月度窗口口径）" if bits else "",
+    )
+
+
 # ------------------------------------------------- 通用中转站（OpenAI 账单接口）
 
 def query_openai_billing(api_key, base_url="", extra=None):
@@ -551,6 +602,12 @@ PROVIDERS = {
         "query": query_anthropic_admin,
         "needs_base_url": False,
         "key_hint": "Admin API Key（sk-ant-admin 开头）；只统计消费",
+    },
+    "opencode_go": {
+        "name": "OpenCode Go（订阅用量）",
+        "query": query_opencode_go,
+        "needs_base_url": False,
+        "key_hint": "OpenCode 的 API Key；显示 5小时/每周/每月窗口已用百分比",
     },
     "openai_billing": {
         "name": "通用中转站（OpenAI 账单接口）",

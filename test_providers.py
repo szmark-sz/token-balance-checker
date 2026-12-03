@@ -247,5 +247,22 @@ class TestCustomJson(unittest.TestCase):
         self.assertFalse(r.ok)
 
 
+class TestOpenCodeGo(unittest.TestCase):
+    def test_usage_windows(self):
+        payload = {
+            "usage": {
+                "rolling": {"status": "ok", "percent": 62, "resetsAt": "2026-12-03T10:00:00Z"},
+                "weekly": {"status": "ok", "percent": 31, "resetsAt": "2026-12-08T00:00:00Z"},
+                "monthly": {"status": "ok", "percent": 44, "resetsAt": "2026-12-15T00:00:00Z"},
+            }
+        }
+        with mock.patch.object(providers, "_fetch_json", fake_fetch_kw({"zen/go/v1/usage": payload})):
+            r = providers.query_balance("opencode_go", "sk-x")
+        self.assertTrue(r.ok)
+        self.assertEqual(r.balance, "56%")
+        self.assertEqual(r.used, "44%")
+        self.assertIn("5小时已用 62%", r.detail)
+
+
 if __name__ == "__main__":
     unittest.main()

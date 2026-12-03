@@ -19,6 +19,7 @@ A lightweight desktop tool to check balances and usage of your AI API accounts i
 | ElevenLabs | 字符额度（剩余/已用/总） | `GET api.elevenlabs.io/v1/user/subscription` |
 | OpenAI | 近 30 天总消费（需组织 **Admin Key**） | `GET api.openai.com/v1/organization/costs` |
 | Anthropic | 近 30 天总消费（需 **Admin Key**） | `GET api.anthropic.com/v1/organizations/cost_report` |
+| OpenCode Go | 订阅用量（5小时/每周/每月窗口百分比） | `GET opencode.ai/zen/go/v1/usage` |
 | 通用中转站 | 剩余额度、已用、总额度 | OpenAI 风格账单接口 `/v1/dashboard/billing/*`（兼容 one-api / new-api） |
 | **自定义 JSON 接口** | 任意字段 | 填任意接口 URL + JSON 字段路径，见下节 |
 
@@ -50,7 +51,11 @@ A lightweight desktop tool to check balances and usage of your AI API accounts i
 - 自动刷新：可设置每 N 分钟自动查询一次（0 = 关闭）
 - 密钥脱敏显示；配置只保存在本机，不经过任何第三方服务器，查询直连各服务商官方接口
 
-## 运行方式
+## 下载 exe（Windows，免安装 Python）
+
+到本仓库的 [Releases](https://github.com/szmark-sz/token-balance-checker/releases) 页面下载 `TokenBalanceChecker.exe`，双击即可运行（单文件，由 GitHub Actions 在 Windows 环境用 PyInstaller 打包）。
+
+## 运行方式（源码）
 
 零第三方依赖，只需要 **Python 3.9+**（Tkinter 是 Python 自带的）：
 
