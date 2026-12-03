@@ -140,5 +140,112 @@ class TestErrors(unittest.TestCase):
         self.assertFalse(r.ok)
 
 
+def fake_fetch_kw(mapping):
+    """接受 **kwargs 的假 _fetch_json（新服务商会传 headers/auth）。"""
+
+    def _fake(url, api_key, **_kw):
+        for keyword, payload in mapping.items():
+            if keyword in url:
+                if isinstance(payload, Exception):
+                    raise payload
+                return payload
+        raise AssertionError("未预料的 URL: %s" % url)
+
+    return _fake
+
+
+class TestMoonshot(unittest.TestCase):
+    def test_balance(self):
+        payload = {"code": 0, "data": {"available_balance": 25.5, "cash_balance": 20.0, "voucher_balance": 5.5}, "succeed": True}
+        with mock.patch.object(providers, "_fetch_json", fake_fetch_kw({"users/me/balance": payload})):
+            r = providers.query_balance("moonshot_cn", "sk-x")
+        self.assertTrue(r.ok)
+        self.assertEqual(r.balance, "CNY 25.50")
+        self.assertIn("代金券", r.detail)
+
+
+class TestNovita(unittest.TestCase):
+    def test_ten_thousandths_usd(self):
+        payload = {"availableBalance": 123456, "cashBalance": 100000}
+        with mock.patch.object(providers, "_fetch_json", fake_fetch_kw({"user/balance": payload})):
+            r = providers.query_balance("novita", "sk-x")
+        self.assertTrue(r.ok)
+        self.assertEqual(r.balance, "USD 12.35")
+
+
+class TestStability(unittest.TestCase):
+    def test_credits(self):
+        with mock.patch.object(providers, "_fetch_json", fake_fetch_kw({"user/balance": {"credits": 88.5}})):
+            r = providers.query_balance("stability", "sk-x")
+        self.assertTrue(r.ok)
+        self.assertEqual(r.balance, "88.50 credits")
+
+
+class TestElevenLabs(unittest.TestCase):
+    def test_characters(self):
+        payload = {"character_count": 2500, "character_limit": 10000, "tier": "creator"}
+        with mock.patch.object(providers, "_fetch_json", fake_fetch_kw({"subscription": payload})):
+            r = providers.query_balance("elevenlabs", "sk-x")
+        self.assertTrue(r.ok)
+        self.assertEqual(r.balance, "7500 字符")
+        self.assertEqual(r.used, "2500 字符")
+        self.assertEqual(r.total, "10000 字符")
+
+
+class TestOpenAIAdmin(unittest.TestCase):
+    def test_costs_sum(self):
+        payload = {
+            "object": "page",
+            "data": [
+                {"results": [{"amount": {"value": 1.5, "currency": "usd"}}]},
+                {"results": [{"amount": {"value": 2.25, "currency": "usd"}}]},
+            ],
+            "has_more": False,
+        }
+        with mock.patch.object(providers, "_fetch_json", fake_fetch_kw({"organization/costs": payload})):
+            r = providers.query_balance("openai_admin", "sk-admin-x")
+        self.assertTrue(r.ok)
+        self.assertEqual(r.used, "USD 3.75")
+        self.assertEqual(r.balance, "")
+
+
+class TestAnthropicAdmin(unittest.TestCase):
+    def test_costs_cents(self):
+        payload = {
+            "data": [
+                {"results": [{"amount": "150", "currency": "USD"}]},
+                {"results": [{"amount": "250", "currency": "USD"}]},
+            ],
+            "has_more": False,
+        }
+        with mock.patch.object(providers, "_fetch_json", fake_fetch_kw({"cost_report": payload})):
+            r = providers.query_balance("anthropic_admin", "sk-ant-admin-x")
+        self.assertTrue(r.ok)
+        self.assertEqual(r.used, "USD 4.00")
+
+
+class TestCustomJson(unittest.TestCase):
+    def test_dot_path_and_divisor(self):
+        payload = {"data": {"balance": 50000, "used": 10000}}
+        extra = {"balance_path": "data.balance", "used_path": "data.used", "divisor": "10000", "currency": "USD"}
+        with mock.patch.object(providers, "_fetch_json", fake_fetch_kw({"example.com": payload})):
+            r = providers.query_balance("custom_json", "sk-x", "https://example.com/balance", extra)
+        self.assertTrue(r.ok)
+        self.assertEqual(r.balance, "USD 5.00")
+        self.assertEqual(r.used, "USD 1.00")
+
+    def test_list_index_path(self):
+        payload = {"balances": [{"amount": "12.34"}]}
+        extra = {"balance_path": "balances.0.amount"}
+        with mock.patch.object(providers, "_fetch_json", fake_fetch_kw({"example.com": payload})):
+            r = providers.query_balance("custom_json", "sk-x", "https://example.com/b", extra)
+        self.assertTrue(r.ok)
+        self.assertEqual(r.balance, "USD 12.34")
+
+    def test_missing_path_config(self):
+        r = providers.query_balance("custom_json", "sk-x", "https://example.com/b", {})
+        self.assertFalse(r.ok)
+
+
 if __name__ == "__main__":
     unittest.main()

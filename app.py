@@ -2,8 +2,9 @@
 """
 Token Balance Checker — AI API 余额/用量查询桌面工具
 
-支持 DeepSeek、OpenRouter、硅基流动（国际版/国内版），以及兼容
-OpenAI 账单接口的通用中转站。零第三方依赖，Python 3.9+ 即可运行。
+支持 DeepSeek、OpenRouter、硅基流动、Moonshot/Kimi、Novita、Stability、
+ElevenLabs、OpenAI/Anthropic（Admin Key 查消费），以及通用中转站和
+任意服务商的自定义 JSON 接口。零第三方依赖，Python 3.9+ 即可运行。
 
 运行：python app.py
 打包：见 build.bat（PyInstaller）
@@ -89,8 +90,36 @@ class AccountDialog(tk.Toplevel):
         ttk.Label(frame, textvariable=self.hint_var, foreground="#666666").grid(
             row=5, column=0, columnspan=2, sticky="w", pady=(6, 2))
 
+        # 自定义 JSON 接口的附加字段（仅该服务商显示）
+        extra_old = self.account.get("extra") or {}
+        self.extra_frame = ttk.LabelFrame(frame, text="自定义接口字段", padding=8)
+        self.extra_frame.grid(row=6, column=0, columnspan=2, sticky="ew", pady=(4, 0))
+        self.extra_vars = {}
+        extra_rows = [
+            ("balance_path", "余额字段路径*", "如 data.balance 或 balances.0.amount"),
+            ("used_path", "已用字段路径", "可空"),
+            ("total_path", "总额字段路径", "可空"),
+            ("divisor", "除数", "如金额以万分之一计时填 10000，默认 1"),
+            ("currency", "币种/单位", "如 USD、CNY、credits，默认 USD"),
+        ]
+        for i, (key, label, ph) in enumerate(extra_rows):
+            ttk.Label(self.extra_frame, text=label + "：").grid(row=i, column=0, sticky="e", pady=2)
+            var = tk.StringVar(value=str(extra_old.get(key, "")))
+            self.extra_vars[key] = var
+            ttk.Entry(self.extra_frame, textvariable=var, width=36).grid(row=i, column=1, sticky="w", pady=2)
+            ttk.Label(self.extra_frame, text=ph, foreground="#888888").grid(row=i, column=2, sticky="w", padx=4)
+        ttk.Label(self.extra_frame, text="鉴权方式：").grid(row=5, column=0, sticky="e", pady=2)
+        self.auth_var = tk.StringVar(value=extra_old.get("auth", "bearer"))
+        self.auth_box = ttk.Combobox(
+            self.extra_frame, textvariable=self.auth_var,
+            values=["bearer", "x-api-key", "none"], state="readonly", width=12,
+        )
+        self.auth_box.grid(row=5, column=1, sticky="w", pady=2)
+        ttk.Label(self.extra_frame, text="bearer = Authorization 头", foreground="#888888").grid(
+            row=5, column=2, sticky="w", padx=4)
+
         btns = ttk.Frame(frame)
-        btns.grid(row=6, column=0, columnspan=2, pady=(10, 0))
+        btns.grid(row=7, column=0, columnspan=2, pady=(10, 0))
         ttk.Button(btns, text="保存", command=self._on_save).pack(side="left", padx=6)
         ttk.Button(btns, text="取消", command=self.destroy).pack(side="left", padx=6)
 
@@ -109,8 +138,13 @@ class AccountDialog(tk.Toplevel):
         self.hint_var.set("提示：" + info["key_hint"])
         state = "normal" if info["needs_base_url"] else "disabled"
         self.base_entry.configure(state=state)
+        self.base_label.configure(text="接口 URL：" if info.get("needs_extra") else "Base URL：")
         if info["needs_base_url"] and not self.base_var.get():
             self.base_var.set("https://")
+        if info.get("needs_extra"):
+            self.extra_frame.grid()
+        else:
+            self.extra_frame.grid_remove()
 
     def _toggle_key(self):
         self.key_entry.configure(show="" if self.show_key_var.get() else "*")
@@ -126,12 +160,20 @@ class AccountDialog(tk.Toplevel):
         if providers.PROVIDERS[pid]["needs_base_url"] and not base_url:
             messagebox.showwarning("提示", "该服务商需要填写 Base URL", parent=self)
             return
+        extra = self.account.get("extra") or {}
+        if providers.PROVIDERS[pid].get("needs_extra"):
+            extra = {k: v.get().strip() for k, v in self.extra_vars.items()}
+            extra["auth"] = self.auth_var.get()
+            if not extra.get("balance_path"):
+                messagebox.showwarning("提示", "自定义接口需要填写「余额字段路径」", parent=self)
+                return
         self.result = {
             "id": self.account.get("id"),
             "provider": pid,
             "label": label,
             "api_key": api_key,
             "base_url": base_url,
+            "extra": extra,
         }
         self.destroy()
 
@@ -229,6 +271,7 @@ class MainApp(tk.Tk):
             acc = storage.new_account(
                 dlg.result["provider"], dlg.result["label"],
                 dlg.result["api_key"], dlg.result["base_url"],
+                dlg.result.get("extra"),
             )
             self.cfg["accounts"].append(acc)
             storage.save_config(self.cfg)
@@ -246,7 +289,7 @@ class MainApp(tk.Tk):
             return
         dlg = AccountDialog(self, acc)
         if dlg.result:
-            acc.update({k: dlg.result[k] for k in ("provider", "label", "api_key", "base_url")})
+            acc.update({k: dlg.result[k] for k in ("provider", "label", "api_key", "base_url", "extra")})
             storage.save_config(self.cfg)
             self.results.pop(acc_id, None)
             self._refresh_row(acc_id)
@@ -285,7 +328,9 @@ class MainApp(tk.Tk):
         self.status_var.set("正在查询 %d 个账号…" % len(accounts))
 
         def worker(acc):
-            result = providers.query_balance(acc["provider"], acc["api_key"], acc.get("base_url", ""))
+            result = providers.query_balance(
+                acc["provider"], acc["api_key"], acc.get("base_url", ""), acc.get("extra") or None
+            )
             self.result_queue.put((acc["id"], result))
 
         for acc in accounts:

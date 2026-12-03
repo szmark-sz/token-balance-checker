@@ -57,13 +57,14 @@ def save_config(cfg):
     os.replace(tmp, path)
 
 
-def new_account(provider, label, api_key, base_url=""):
+def new_account(provider, label, api_key, base_url="", extra=None):
     return {
         "id": uuid.uuid4().hex,
         "provider": provider,
         "label": label,
         "api_key": api_key,
         "base_url": base_url,
+        "extra": extra or {},
     }
 
 
