@@ -1,0 +1,65 @@
+# Token Balance Checker
+
+一个轻量的桌面小工具：在一个窗口里查询多个 AI API 账号的**余额 / 已用量 / 总额度**。
+
+A lightweight desktop tool to check balances and usage of your AI API accounts in one window.
+
+## 支持的服务商 / Supported providers
+
+| 服务商 | 查询内容 | 接口 |
+|---|---|---|
+| DeepSeek | 各币种余额（充值/赠送分项） | `GET api.deepseek.com/user/balance` |
+| OpenRouter |剩余额度、已用、总额度 | `GET openrouter.ai/api/v1/credits` + `/auth/key` |
+| 硅基流动（国际版） | 余额、总余额 | `GET api.siliconflow.com/v1/user/info` |
+| 硅基流动（国内版） | 余额、总余额 | `GET api.siliconflow.cn/v1/user/info` |
+| 通用中转站 | 剩余额度、已用、总额度 | OpenAI 风格账单接口 `/v1/dashboard/billing/*`（兼容 one-api / new-api） |
+
+## 功能
+
+- 多账号管理：添加、编辑、删除，可为每个 Key 起备注名
+- 一键查询全部 / 查询选中，查询在后台线程进行，界面不卡顿
+- 自动刷新：可设置每 N 分钟自动查询一次（0 = 关闭）
+- 密钥脱敏显示；配置只保存在本机，不经过任何第三方服务器，查询直连各服务商官方接口
+
+## 运行方式
+
+零第三方依赖，只需要 **Python 3.9+**（Tkinter 是 Python 自带的）：
+
+```bash
+python app.py
+```
+
+## 打包成 exe（Windows）
+
+```bat
+pip install pyinstaller
+build.bat
+```
+
+生成的 `TokenBalanceChecker.exe` 在 `dist\` 目录下，可单独分发。
+
+## 配置文件位置
+
+- Windows：`%APPDATA%\TokenBalanceChecker\config.json`
+- macOS / Linux：`~/.token-balance-checker/config.json`
+
+⚠️ API Key 以明文保存在本地配置文件中（方便本地工具类软件使用），请勿把该文件发给他人。
+
+## 项目结构
+
+```
+app.py          图形界面（Tkinter）
+providers.py    各服务商查询逻辑（新增服务商只需加一个函数并注册）
+storage.py      本地配置读写
+test_providers.py  查询逻辑单元测试（模拟响应）：python -m unittest test_providers -v
+build.bat       Windows 一键打包脚本
+```
+
+## 如何新增服务商
+
+在 `providers.py` 里写一个 `query_xxx(api_key, base_url="") -> BalanceResult` 函数，
+用 `_fetch_json(url, api_key)` 发请求，然后在 `PROVIDERS` 字典里注册即可，界面会自动出现。
+
+## License
+
+MIT
